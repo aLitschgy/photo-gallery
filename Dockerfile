@@ -1,4 +1,4 @@
-FROM node:24.18.0-alpine
+FROM node:24-alpine AS build
 
 WORKDIR /app
 
@@ -7,7 +7,7 @@ RUN apk add --no-cache python3 make g++
 
 COPY package.json package-lock.json ./
 
-RUN npm install
+RUN npm ci
 
 COPY . .
 
@@ -18,10 +18,22 @@ RUN npm run build
 RUN cp -r /app/drizzle /app/build/drizzle
 RUN cp /app/migrate.js /app/build/migrate.js
 
-# Remove dev dependencies
-RUN npm prune --omit=dev
+# Keep only runtime dependencies for the final image.
+RUN npm prune --omit=dev && npm cache clean --force
 
-RUN chmod +x /app/entrypoint.sh
+FROM node:24-alpine
+
+WORKDIR /app
+
+# Native production dependencies need the C++ runtime on Alpine.
+RUN apk add --no-cache libstdc++
+
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/build ./build
+COPY --from=build /app/server.js ./server.js
+COPY --from=build /app/entrypoint.sh ./entrypoint.sh
+
+RUN chmod +x entrypoint.sh
 
 EXPOSE 3000
 

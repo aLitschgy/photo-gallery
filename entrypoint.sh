@@ -23,8 +23,4 @@ echo "  - Database: $DB_PATH"
 echo "  - Photos directory: /app/gallery-data/photos"
 echo "  - Static content served by Express via /photos"
 
-if [ -n "$CUSTOM_SCRIPT" ]; then
-  sed "s|<!-- custom-script-placeholder -->|${CUSTOM_SCRIPT}|g" src/app.html > src/app.html.tmp && mv src/app.html.tmp src/app.html
-fi
-
 exec "$@"
