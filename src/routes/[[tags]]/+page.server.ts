@@ -1,72 +1,49 @@
 import type { PageServerLoad } from "./$types";
+import { error } from "@sveltejs/kit";
 import fs from "fs";
 import path from "path";
 import {
-  getAllPhotos,
   getHomepagePhotos,
-  getAllTags,
   getTagByName,
   getPhotosByAllTags,
   getPhotosByAnyTag,
 } from "$lib/server/db/db";
+
+function notFound(): never {
+  error(404, "Aucune photo ne correspond à cette adresse");
+}
 
 export const load: PageServerLoad = async ({ params }) => {
   const tagsParam = params.tags;
   const version = __APP_VERSION__;
 
   let photosDB;
-  let filterDescription: string | null = null;
 
-  // Pas de filtre, retourne toutes les photos
+  // Pas de filtre : page d'accueil (sans les photos masquées)
   if (!tagsParam) {
     photosDB = getHomepagePhotos();
   } else {
-    // Parse les tags depuis l'URL
-    let mode: "and" | "or" = "and";
-    let tagNames: string[];
+    // "a+b" : intersection (ET), "a-b" : union (OU), "a" : un seul tag
+    const mode: "and" | "or" =
+      !tagsParam.includes("+") && tagsParam.includes("-") ? "or" : "and";
+    const tagNames = tagsParam
+      .split(mode === "and" ? "+" : "-")
+      .map((t: string) => decodeURIComponent(t.trim()));
 
-    if (tagsParam.includes("+")) {
-      // Mode ET (intersection)
-      mode = "and";
-      tagNames = tagsParam
-        .split("+")
-        .map((t: string) => decodeURIComponent(t.trim()));
-    } else if (tagsParam.includes("-")) {
-      // Mode OU (union)
-      mode = "or";
-      tagNames = tagsParam
-        .split("-")
-        .map((t: string) => decodeURIComponent(t.trim()));
-    } else {
-      // Un seul tag
-      mode = "and";
-      tagNames = [decodeURIComponent(tagsParam)];
+    const tags = tagNames.map((name) => getTagByName(name));
+    const tagIds = tags
+      .filter((tag) => tag !== undefined)
+      .map((tag) => tag.id);
+
+    // En mode ET, un tag inconnu ne peut correspondre à aucune photo.
+    // En mode OU, les tags inconnus sont simplement ignorés.
+    const hasUnknownTag = tagIds.length < tags.length;
+    if (tagIds.length === 0 || (mode === "and" && hasUnknownTag)) {
+      notFound();
     }
 
-    // Récupère les IDs des tags depuis la DB
-    const tagIds: number[] = [];
-    const validTagNames: string[] = [];
-
-    for (const name of tagNames) {
-      const tag = getTagByName(name);
-      if (tag) {
-        tagIds.push(tag.id);
-        validTagNames.push(tag.name);
-      }
-    }
-
-    // Si aucun tag valide, retourne toutes les photos
-    if (tagIds.length === 0) {
-      photosDB = getAllPhotos();
-      filterDescription = `Aucun tag trouvé pour "${tagNames.join(", ")}"`;
-    } else {
-      // Applique le filtre selon le mode
-      if (mode === "or") {
-        photosDB = getPhotosByAnyTag(tagIds);
-      } else {
-        photosDB = getPhotosByAllTags(tagIds);
-      }
-    }
+    photosDB =
+      mode === "or" ? getPhotosByAnyTag(tagIds) : getPhotosByAllTags(tagIds);
   }
 
   // Convertit les photos en format pour la galerie
@@ -96,9 +73,13 @@ export const load: PageServerLoad = async ({ params }) => {
     })
     .filter((p) => p !== null);
 
+  // Une URL filtrée sans aucune photo à afficher est une page introuvable.
+  if (tagsParam && images.length === 0) {
+    notFound();
+  }
+
   return {
     images,
-    filterDescription,
     version,
   };
 };
