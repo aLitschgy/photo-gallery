@@ -32,6 +32,7 @@ export type DbPhoto = {
   height: number;
   lexoRank: string;
   description: string | null;
+  author: string | null;
   license: string;
 };
 

@@ -61,6 +61,7 @@ export const LICENSES: readonly License[] = [
 ];
 
 export const DESCRIPTION_MAX_LENGTH = 2000;
+export const AUTHOR_MAX_LENGTH = 200;
 
 export function isValidLicense(id: string): boolean {
   return LICENSES.some((license) => license.id === id);

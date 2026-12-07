@@ -15,6 +15,8 @@ import {
   removeTagFromPhoto,
   reorderPhoto,
   setPhotoHidden,
+  setPhotosAuthorBulk,
+  setPhotosLicenseBulk,
   updatePhotoDetails,
 } from "$lib/server/db/db";
 import { AUTH_COOKIE_NAME } from "$lib/server/config/config";
@@ -159,6 +161,25 @@ async function deletePhotoFiles(photoFilename: string) {
   }
 }
 
+/** Réponse d'erreur des actions de description / auteur / licence */
+function detailsFailure(error: any, logLabel: string) {
+  const message: string = error?.message ?? "";
+  if (
+    message.startsWith("Licence invalide") ||
+    message.startsWith("Description invalide") ||
+    message.startsWith("Auteur invalide")
+  ) {
+    return fail(400, { error: message });
+  }
+
+  if (message.includes("non trouvée")) {
+    return fail(404, { error: message });
+  }
+
+  console.error(logLabel, error);
+  return fail(500, { error: "Erreur serveur" });
+}
+
 function ensureAuthenticated(user: string | null) {
   if (!user) {
     return fail(401, { error: "Non authentifie" });
@@ -189,6 +210,7 @@ export const load: PageServerLoad = async ({ locals }) => {
         height: photo.height,
         lexoRank: photo.lexoRank,
         description: photo.description ?? null,
+        author: photo.author ?? null,
         license: photo.license,
         tags: photo.tags || [],
       };
@@ -412,6 +434,7 @@ export const actions: Actions = {
     const formData = await request.formData();
     const filename = parseStringField(formData, "filename");
     const description = parseOptionalStringField(formData, "description");
+    const author = parseOptionalStringField(formData, "author");
     const license = parseStringField(formData, "license");
 
     if (!filename) {
@@ -423,27 +446,63 @@ export const actions: Actions = {
     }
 
     try {
-      const photo = updatePhotoDetails(filename, { description, license });
+      const photo = updatePhotoDetails(filename, {
+        description,
+        author,
+        license,
+      });
       return {
         success: true,
         description: photo.description,
+        author: photo.author,
         license: photo.license,
       };
-    } catch (error: any) {
-      const message: string = error?.message ?? "";
-      if (
-        message.startsWith("Licence invalide") ||
-        message.startsWith("Description invalide")
-      ) {
-        return fail(400, { error: message });
-      }
+    } catch (error) {
+      return detailsFailure(error, "Erreur mise à jour photo:");
+    }
+  },
 
-      if (message.includes("non trouvée")) {
-        return fail(404, { error: message });
-      }
+  setPhotosLicenseBulk: async ({ request, locals }) => {
+    const authError = ensureAuthenticated(locals.user);
+    if (authError) return authError;
 
-      console.error("Erreur mise à jour photo:", error);
-      return fail(500, { error: "Erreur serveur" });
+    const formData = await request.formData();
+    const filenames = parseFilenameList(formData, "filenames");
+    const license = parseStringField(formData, "license");
+
+    if (filenames.length === 0) {
+      return fail(400, { error: "La liste des fichiers est invalide" });
+    }
+
+    if (!license) {
+      return fail(400, { error: "Licence requise" });
+    }
+
+    try {
+      const updated = setPhotosLicenseBulk(filenames, license);
+      return { success: true, updated };
+    } catch (error) {
+      return detailsFailure(error, "Erreur licence bulk:");
+    }
+  },
+
+  setPhotosAuthorBulk: async ({ request, locals }) => {
+    const authError = ensureAuthenticated(locals.user);
+    if (authError) return authError;
+
+    const formData = await request.formData();
+    const filenames = parseFilenameList(formData, "filenames");
+    const author = parseOptionalStringField(formData, "author");
+
+    if (filenames.length === 0) {
+      return fail(400, { error: "La liste des fichiers est invalide" });
+    }
+
+    try {
+      const updated = setPhotosAuthorBulk(filenames, author);
+      return { success: true, updated };
+    } catch (error) {
+      return detailsFailure(error, "Erreur auteur bulk:");
     }
   },
 

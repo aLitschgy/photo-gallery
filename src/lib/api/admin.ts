@@ -296,21 +296,26 @@ export async function setPhotosHiddenBulk(
 
 // ========== PHOTOS ==========
 
+export type PhotoDetails = {
+  description: string | null;
+  author: string | null;
+  license: string;
+};
+
 export async function updatePhotoDetails(
   filename: string,
-  description: string | null,
-  license: string,
-): Promise<ApiResponse<{ description: string | null; license: string }>> {
+  details: PhotoDetails,
+): Promise<ApiResponse<PhotoDetails>> {
   const formData = new FormData();
   formData.append("filename", filename);
-  formData.append("description", description ?? "");
-  formData.append("license", license);
+  formData.append("description", details.description ?? "");
+  formData.append("author", details.author ?? "");
+  formData.append("license", details.license);
 
-  const result = await submitAdminAction<{
-    success: true;
-    description: string | null;
-    license: string;
-  }>("updatePhotoDetails", formData);
+  const result = await submitAdminAction<{ success: true } & PhotoDetails>(
+    "updatePhotoDetails",
+    formData,
+  );
 
   if (!result.success || !result.data) {
     return {
@@ -323,9 +328,60 @@ export async function updatePhotoDetails(
     success: true,
     data: {
       description: result.data.description,
+      author: result.data.author,
       license: result.data.license,
     },
   };
+}
+
+export async function setPhotosLicenseBulk(
+  filenames: string[],
+  license: string,
+): Promise<ApiResponse<void>> {
+  const formData = new FormData();
+  for (const filename of filenames) {
+    formData.append("filenames", filename);
+  }
+  formData.append("license", license);
+
+  const result = await submitAdminAction<{ success: true }>(
+    "setPhotosLicenseBulk",
+    formData,
+  );
+
+  if (!result.success) {
+    return {
+      success: false,
+      error: result.error || "Erreur lors du changement de licence en lot",
+    };
+  }
+
+  return { success: true };
+}
+
+export async function setPhotosAuthorBulk(
+  filenames: string[],
+  author: string | null,
+): Promise<ApiResponse<void>> {
+  const formData = new FormData();
+  for (const filename of filenames) {
+    formData.append("filenames", filename);
+  }
+  formData.append("author", author ?? "");
+
+  const result = await submitAdminAction<{ success: true }>(
+    "setPhotosAuthorBulk",
+    formData,
+  );
+
+  if (!result.success) {
+    return {
+      success: false,
+      error: result.error || "Erreur lors du changement d'auteur en lot",
+    };
+  }
+
+  return { success: true };
 }
 
 export async function uploadPhoto(file: File): Promise<boolean> {

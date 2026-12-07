@@ -48,11 +48,11 @@ describe("Migration 0002 : description et licence", () => {
       migrate(db, { migrationsFolder: MIGRATIONS_DIR });
 
       const rows = sqlite
-        .prepare("SELECT filename, description, license FROM photos ORDER BY lexoRank")
+        .prepare("SELECT filename, description, author, license FROM photos ORDER BY lexoRank")
         .all();
       expect(rows).toEqual([
-        { filename: "ancienne-1.jpg", description: null, license: "CC-BY-NC-SA-4.0" },
-        { filename: "ancienne-2.jpg", description: null, license: "CC-BY-NC-SA-4.0" },
+        { filename: "ancienne-1.jpg", description: null, author: null, license: "CC-BY-NC-SA-4.0" },
+        { filename: "ancienne-2.jpg", description: null, author: null, license: "CC-BY-NC-SA-4.0" },
       ]);
     } finally {
       sqlite.close();

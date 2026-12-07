@@ -8,7 +8,10 @@
     getAllTags,
     addTagToPhotosBulk,
     setPhotosHiddenBulk,
+    setPhotosLicenseBulk,
+    setPhotosAuthorBulk,
   } from "$lib/api/admin";
+  import { AUTHOR_MAX_LENGTH, DEFAULT_LICENSE, LICENSES } from "$lib/licenses";
   import { Trash2, Lightbulb, X, EyeOff } from "lucide-svelte";
 
   export let images: GalleryImage[] = [];
@@ -27,6 +30,8 @@
   let selectedFilenames = new Set<string>();
   let availableTags: { id: number; name: string }[] = [];
   let selectedTagId = "";
+  let bulkLicense = "";
+  let bulkAuthor = "";
   let isApplyingBulk = false;
   let isSelectionMode = false;
   let isDragging = false;
@@ -108,6 +113,8 @@
   function exitSelectionMode() {
     isSelectionMode = false;
     selectedTagId = "";
+    bulkLicense = "";
+    bulkAuthor = "";
     lastSelectionIndex = null;
   }
 
@@ -299,6 +306,50 @@
     dispatch("photosChanged");
   }
 
+  async function applyBulkLicense() {
+    if (selectedFilenames.size === 0 || !bulkLicense) return;
+
+    isApplyingBulk = true;
+    const result = await setPhotosLicenseBulk(
+      Array.from(selectedFilenames),
+      bulkLicense,
+    );
+    isApplyingBulk = false;
+
+    if (!result.success) {
+      alert(result.error);
+      return;
+    }
+    dispatch("photosChanged");
+  }
+
+  async function applyBulkAuthor() {
+    if (selectedFilenames.size === 0) return;
+
+    const author = bulkAuthor.trim();
+    if (
+      !author &&
+      !confirm(
+        `Retirer l'auteur de ${selectedFilenames.size} photo(s) sélectionnée(s) ?`,
+      )
+    ) {
+      return;
+    }
+
+    isApplyingBulk = true;
+    const result = await setPhotosAuthorBulk(
+      Array.from(selectedFilenames),
+      author || null,
+    );
+    isApplyingBulk = false;
+
+    if (!result.success) {
+      alert(result.error);
+      return;
+    }
+    dispatch("photosChanged");
+  }
+
   async function deletePhoto(filename: string | undefined) {
     if (!confirm("Voulez-vous vraiment supprimer cette photo ?")) return;
 
@@ -423,7 +474,11 @@
         >
           Tout sélectionner
         </button>
-        <select bind:value={selectedTagId} disabled={isApplyingBulk}>
+        <select
+          bind:value={selectedTagId}
+          disabled={isApplyingBulk}
+          aria-label="Tag à ajouter"
+        >
           <option value="">Ajouter un tag…</option>
           {#each availableTags as tag (tag.id)}
             <option value={String(tag.id)}>{tag.name}</option>
@@ -449,6 +504,43 @@
           disabled={isApplyingBulk || selectedCount === 0}
         >
           Afficher
+        </button>
+        <select
+          bind:value={bulkLicense}
+          disabled={isApplyingBulk}
+          aria-label="Licence à appliquer"
+        >
+          <option value="">Changer la licence…</option>
+          {#each LICENSES as license (license.id)}
+            <option value={license.id}>
+              {license.label}{license.id === DEFAULT_LICENSE
+                ? " (par défaut)"
+                : ""}
+            </option>
+          {/each}
+        </select>
+        <button
+          class="bulk-btn"
+          on:click={applyBulkLicense}
+          disabled={isApplyingBulk || selectedCount === 0 || !bulkLicense}
+        >
+          Appliquer la licence
+        </button>
+        <input
+          type="text"
+          class="bulk-input"
+          bind:value={bulkAuthor}
+          disabled={isApplyingBulk}
+          maxlength={AUTHOR_MAX_LENGTH}
+          placeholder="Auteur (vide = retirer)"
+          aria-label="Auteur à appliquer"
+        />
+        <button
+          class="bulk-btn"
+          on:click={applyBulkAuthor}
+          disabled={isApplyingBulk || selectedCount === 0}
+        >
+          Appliquer l'auteur
         </button>
         <button
           class="bulk-btn secondary"
@@ -593,7 +685,8 @@
     align-items: center;
   }
 
-  .bulk-controls select {
+  .bulk-controls select,
+  .bulk-input {
     background: var(--ctp-mocha-base);
     color: var(--ctp-mocha-text);
     border: 1px solid var(--ctp-mocha-overlay0);

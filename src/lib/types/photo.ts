@@ -6,6 +6,7 @@ export interface Photo {
   height: number;
   lexoRank: string;
   description?: string | null;
+  author?: string | null;
   license?: string;
   tags?: Tag[];
 }

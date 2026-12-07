@@ -21,10 +21,16 @@ import {
   setPhotoHidden,
   HIDDEN_TAG_NAME,
   updatePhotoDetails,
+  setPhotosLicenseBulk,
+  setPhotosAuthorBulk,
   closeDB,
   runMigrations,
 } from "../src/lib/server/db/db.js";
-import { DEFAULT_LICENSE, DESCRIPTION_MAX_LENGTH } from "../src/lib/licenses.js";
+import {
+  AUTHOR_MAX_LENGTH,
+  DEFAULT_LICENSE,
+  DESCRIPTION_MAX_LENGTH,
+} from "../src/lib/licenses.js";
 
 describe("Database Tests", () => {
   let originalDbPath: string | undefined;
@@ -133,6 +139,7 @@ describe("Database Tests", () => {
     it("une nouvelle photo n'a pas de description et est en CC-BY-NC-SA", () => {
       const photo = addPhoto("new.jpg", 800, 600);
       expect(photo.description).toBeNull();
+      expect(photo.author).toBeNull();
       expect(photo.license).toBe(DEFAULT_LICENSE);
       expect(DEFAULT_LICENSE).toBe("CC-BY-NC-SA-4.0");
 
@@ -205,6 +212,78 @@ describe("Database Tests", () => {
       ).toThrow("non trouvée");
     });
 
+    it("enregistre l'auteur en normalisant les espaces", () => {
+      addPhoto("photo.jpg", 800, 600);
+      const updated = updatePhotoDetails("photo.jpg", {
+        description: null,
+        author: "  Jeanne   Dupont ",
+        license: DEFAULT_LICENSE,
+      });
+      expect(updated.author).toBe("Jeanne Dupont");
+
+      const cleared = updatePhotoDetails("photo.jpg", {
+        description: null,
+        author: " ",
+        license: DEFAULT_LICENSE,
+      });
+      expect(cleared.author).toBeNull();
+
+      expect(() =>
+        updatePhotoDetails("photo.jpg", {
+          description: null,
+          author: "a".repeat(AUTHOR_MAX_LENGTH + 1),
+          license: DEFAULT_LICENSE,
+        }),
+      ).toThrow("Auteur invalide");
+    });
+
+    it("change la licence de plusieurs photos", () => {
+      addPhoto("a.jpg", 800, 600);
+      addPhoto("b.jpg", 800, 600);
+      addPhoto("c.jpg", 800, 600);
+
+      expect(setPhotosLicenseBulk(["a.jpg", "c.jpg", "a.jpg"], "CC0-1.0")).toBe(2);
+      expect(getAllPhotos().map((p) => p.license)).toEqual([
+        "CC0-1.0",
+        DEFAULT_LICENSE,
+        "CC0-1.0",
+      ]);
+      expect(() => setPhotosLicenseBulk(["a.jpg"], "WTFPL")).toThrow(
+        "Licence invalide",
+      );
+    });
+
+    it("ne modifie rien si une des photos du lot est introuvable", () => {
+      addPhoto("a.jpg", 800, 600);
+      expect(() =>
+        setPhotosLicenseBulk(["a.jpg", "absente.jpg"], "CC0-1.0"),
+      ).toThrow("Photo absente.jpg non trouvée");
+      expect(() =>
+        setPhotosAuthorBulk(["absente.jpg", "a.jpg"], "X"),
+      ).toThrow("non trouvée");
+      expect(getAllPhotos()[0]).toMatchObject({
+        license: DEFAULT_LICENSE,
+        author: null,
+      });
+    });
+
+    it("définit puis retire l'auteur de plusieurs photos", () => {
+      addPhoto("a.jpg", 800, 600);
+      addPhoto("b.jpg", 800, 600);
+
+      setPhotosAuthorBulk(["a.jpg", "b.jpg"], " Jeanne  Dupont ");
+      expect(getAllPhotos().map((p) => p.author)).toEqual([
+        "Jeanne Dupont",
+        "Jeanne Dupont",
+      ]);
+
+      setPhotosAuthorBulk(["b.jpg"], "");
+      expect(getAllPhotos().map((p) => p.author)).toEqual([
+        "Jeanne Dupont",
+        null,
+      ]);
+    });
+
     it("les requêtes par tags renvoient description et licence", () => {
       addPhoto("photo.jpg", 800, 600);
       updatePhotoDetails("photo.jpg", {
@@ -220,6 +299,8 @@ describe("Database Tests", () => {
       ]) {
         expect(photos[0].description).toBe("Avec tag");
         expect(photos[0].license).toBe("CC-BY-4.0");
+        expect(photos[0].author).toBeNull();
+        expect(photos[0].tags).toEqual([{ id: tag.id, name: "paysage" }]);
       }
     });
   });

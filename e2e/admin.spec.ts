@@ -359,6 +359,7 @@ test.describe("Panneau d'une photo", () => {
   test("une photo est par défaut sans description et en CC BY-NC-SA", async ({ page }) => {
     const panel = page.locator(".side-panel");
     await expect(panel.locator("#photo-description")).toHaveValue("");
+    await expect(panel.locator("#photo-author")).toHaveValue("");
     await expect(panel.locator("#photo-license")).toHaveValue("CC-BY-NC-SA-4.0");
     await expect(panel.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
     expect(dbPhotos().map((p) => [p.description, p.license])).toEqual([
@@ -370,6 +371,7 @@ test.describe("Panneau d'une photo", () => {
   test("enregistre une description et une licence", async ({ page }) => {
     const panel = page.locator(".side-panel");
     await panel.locator("#photo-description").fill("Lever de soleil\nsur le lac");
+    await panel.locator("#photo-author").fill("Jeanne Dupont");
     await panel.locator("#photo-license").selectOption("CC-BY-SA-4.0");
     await panel.getByRole("button", { name: "Enregistrer" }).click();
 
@@ -377,19 +379,24 @@ test.describe("Panneau d'une photo", () => {
     await expect(panel.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
     const sujet = dbPhotos().find((p) => p.filename === "sujet.jpg")!;
     expect(sujet.description).toBe("Lever de soleil\nsur le lac");
+    expect(sujet.author).toBe("Jeanne Dupont");
     expect(sujet.license).toBe("CC-BY-SA-4.0");
 
     // Les valeurs sont rechargées à la réouverture du panneau.
     await openAdmin(page);
     await adminPhoto(page, "sujet.jpg").locator(".photo-button").click();
     await expect(page.locator(".side-panel #photo-description")).toHaveValue("Lever de soleil\nsur le lac");
+    await expect(page.locator(".side-panel #photo-author")).toHaveValue("Jeanne Dupont");
     await expect(page.locator(".side-panel #photo-license")).toHaveValue("CC-BY-SA-4.0");
 
-    // Vider la description la supprime.
+    // Vider la description et l'auteur les supprime.
     await page.locator(".side-panel #photo-description").fill("");
+    await page.locator(".side-panel #photo-author").fill("");
     await page.locator(".side-panel").getByRole("button", { name: "Enregistrer" }).click();
     await expect(page.locator(".side-panel .details-saved")).toBeVisible();
-    expect(dbPhotos().find((p) => p.filename === "sujet.jpg")!.description).toBeNull();
+    const cleared = dbPhotos().find((p) => p.filename === "sujet.jpg")!;
+    expect(cleared.description).toBeNull();
+    expect(cleared.author).toBeNull();
   });
 
     test("se ferme avec le bouton, Échap ou un clic à côté", async ({ page }) => {
@@ -456,7 +463,7 @@ test.describe("Sélection multiple", () => {
 
     const add = page.getByRole("button", { name: "Ajouter le tag" });
     await expect(add).toBeDisabled();
-    await page.locator(".bulk-controls select").selectOption({ label: "lot" });
+    await page.getByLabel("Tag à ajouter").selectOption({ label: "lot" });
     await add.click();
 
     await expect.poll(() => dbPhotoTags("a.jpg")).toEqual(["lot"]);
@@ -467,6 +474,47 @@ test.describe("Sélection multiple", () => {
     expect(await publicGalleryFilenames(page)).toEqual(["a.jpg", "c.jpg"]);
   });
 
+  test("change la licence de plusieurs photos", async ({ page }) => {
+    await longPress(page, "a.jpg");
+    await adminPhoto(page, "c.jpg").locator(".photo-button").click();
+
+    const apply = page.getByRole("button", { name: "Appliquer la licence" });
+    await expect(apply).toBeDisabled();
+    await page.getByLabel("Licence à appliquer").selectOption("CC0-1.0");
+    await apply.click();
+
+    await expect
+      .poll(() => dbPhotos().map((p) => [p.filename, p.license]))
+      .toEqual([
+        ["a.jpg", "CC0-1.0"],
+        ["b.jpg", "CC-BY-NC-SA-4.0"],
+        ["c.jpg", "CC0-1.0"],
+        ["d.jpg", "CC-BY-NC-SA-4.0"],
+      ]);
+  });
+
+  test("définit puis retire l'auteur de plusieurs photos", async ({ page }) => {
+    await longPress(page, "b.jpg");
+    await adminPhoto(page, "d.jpg").locator(".photo-button").click();
+
+    await page.getByLabel("Auteur à appliquer").fill("  Jeanne   Dupont ");
+    await page.getByRole("button", { name: "Appliquer l'auteur" }).click();
+    await expect
+      .poll(() => dbPhotos().map((p) => [p.filename, p.author]))
+      .toEqual([
+        ["a.jpg", null],
+        ["b.jpg", "Jeanne Dupont"],
+        ["c.jpg", null],
+        ["d.jpg", "Jeanne Dupont"],
+      ]);
+
+    // Un champ vide retire l'auteur, après confirmation.
+    await page.getByLabel("Auteur à appliquer").fill("");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Appliquer l'auteur" }).click();
+    await expect.poll(() => dbPhotos().every((p) => p.author === null)).toBe(true);
+  });
+
   test("propose les tags créés après le chargement de la page", async ({ page }) => {
     const section = page.locator(".tags-manager-section");
     await section.getByLabel("Nom du tag").fill("nouveau");
@@ -474,7 +522,7 @@ test.describe("Sélection multiple", () => {
     await expect(section.locator(".tag-chip", { hasText: "nouveau" })).toBeVisible();
 
     await longPress(page, "a.jpg");
-    await expect(page.locator(".bulk-controls select option")).toHaveText(["Ajouter un tag…", "lot", "nouveau"]);
+    await expect(page.getByLabel("Tag à ajouter").locator("option")).toHaveText(["Ajouter un tag…", "lot", "nouveau"]);
   });
 
   test("masque puis réaffiche plusieurs photos", async ({ page }) => {
@@ -642,6 +690,14 @@ test.describe("Validation des actions", () => {
       ["updatePhotoDetails", { filename: "p.jpg", license: "WTFPL" }, 400],
       ["updatePhotoDetails", { filename: "p.jpg", license: "CC0-1.0", description: "a".repeat(2001) }, 400],
       ["updatePhotoDetails", { filename: "inconnue.jpg", license: "CC0-1.0" }, 404],
+      ["updatePhotoDetails", { filename: "p.jpg", license: "CC0-1.0", author: "a".repeat(201) }, 400],
+      ["setPhotosLicenseBulk", { license: "CC0-1.0" }, 400],
+      ["setPhotosLicenseBulk", { filenames: ["p.jpg"] }, 400],
+      ["setPhotosLicenseBulk", { filenames: ["p.jpg"], license: "WTFPL" }, 400],
+      ["setPhotosLicenseBulk", { filenames: ["p.jpg", "inconnue.jpg"], license: "CC0-1.0" }, 404],
+      ["setPhotosAuthorBulk", { author: "X" }, 400],
+      ["setPhotosAuthorBulk", { filenames: ["p.jpg"], author: "a".repeat(201) }, 400],
+      ["setPhotosAuthorBulk", { filenames: ["p.jpg", "inconnue.jpg"], author: "X" }, 404],
     ];
     for (const [action, fields, status] of cases) {
       const { body } = await adminAction(page.request, action, fields);
@@ -650,7 +706,9 @@ test.describe("Validation des actions", () => {
     }
     // Rien n'a été modifié.
     expect(dbPhotoTags("p.jpg")).toEqual([]);
-    expect(dbPhotos().map((p) => [p.description, p.license])).toEqual([[null, "CC-BY-NC-SA-4.0"]]);
+    expect(dbPhotos().map((p) => [p.description, p.author, p.license])).toEqual([
+      [null, null, "CC-BY-NC-SA-4.0"],
+    ]);
     expect(dbTags().map((t) => t.name)).toEqual(["t"]);
   });
 

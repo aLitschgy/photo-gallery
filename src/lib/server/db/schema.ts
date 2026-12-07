@@ -15,6 +15,7 @@ export const photos = sqliteTable(
     height: integer("height").notNull(),
     lexoRank: text("lexoRank").notNull(),
     description: text("description"),
+    author: text("author"),
     license: text("license").notNull().default(DEFAULT_LICENSE),
   },
   (table) => ({

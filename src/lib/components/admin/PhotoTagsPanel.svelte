@@ -12,6 +12,7 @@
     updatePhotoDetails as updatePhotoDetailsApi,
   } from "$lib/api/admin";
   import {
+    AUTHOR_MAX_LENGTH,
     DEFAULT_LICENSE,
     DESCRIPTION_MAX_LENGTH,
     LICENSES,
@@ -35,8 +36,10 @@
   let tagError = "";
   let isHidden = false;
 
-  // Description et licence
+  // Description, auteur et licence
   let savedDescription = photo.description ?? "";
+  let savedAuthor = photo.author ?? "";
+  let author = savedAuthor;
   let savedLicense = getLicense(photo.license ?? DEFAULT_LICENSE).id;
   let description = savedDescription;
   let license = savedLicense;
@@ -45,7 +48,9 @@
   let detailsSaved = false;
 
   $: detailsDirty =
-    description.trim() !== savedDescription || license !== savedLicense;
+    description.trim() !== savedDescription ||
+    author.trim() !== savedAuthor ||
+    license !== savedLicense;
   $: if (detailsDirty) detailsSaved = false;
 
   $: filename = photo.src.split("/").pop()!;
@@ -79,15 +84,17 @@
     isSavingDetails = true;
     detailsError = "";
 
-    const result = await updatePhotoDetailsApi(
-      filename,
-      description.trim() || null,
+    const result = await updatePhotoDetailsApi(filename, {
+      description: description.trim() || null,
+      author: author.trim() || null,
       license,
-    );
+    });
 
     if (result.success && result.data) {
       savedDescription = result.data.description ?? "";
+      savedAuthor = result.data.author ?? "";
       savedLicense = result.data.license;
+      author = savedAuthor;
       description = savedDescription;
       license = savedLicense;
       detailsSaved = true;
@@ -196,7 +203,7 @@
     </div>
 
     <form class="details-section" on:submit|preventDefault={saveDetails}>
-      <h4><FileText size={18} /> Description et licence</h4>
+      <h4><FileText size={18} /> Description et crédits</h4>
 
       <label class="field-label" for="photo-description">
         Description <span class="optional">(optionnelle)</span>
@@ -209,6 +216,18 @@
         placeholder="Lieu, contexte, matériel…"
         bind:value={description}
       ></textarea>
+
+      <label class="field-label" for="photo-author">
+        Auteur <span class="optional">(optionnel)</span>
+      </label>
+      <input
+        id="photo-author"
+        class="details-input"
+        type="text"
+        maxlength={AUTHOR_MAX_LENGTH}
+        placeholder="Nom affiché avant la licence"
+        bind:value={author}
+      />
 
       <label class="field-label" for="photo-license">Licence</label>
       <select id="photo-license" class="details-input" bind:value={license}>
