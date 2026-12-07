@@ -155,3 +155,9 @@ src/db/photos.json
 
 # Dossier de configuration avec toutes les données
 gallery-data/
+
+# Tests e2e (Playwright)
+/e2e/.tmp/
+/test-results/
+/playwright-report/
+/blob-report/

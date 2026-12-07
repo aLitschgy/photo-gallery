@@ -28,6 +28,11 @@ tests
 *.test.ts
 *.spec.ts
 vitest.config.ts
+e2e
+playwright.config.ts
+playwright-report
+test-results
+blob-report
 
 # Documentation
 *.md

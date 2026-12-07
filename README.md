@@ -38,3 +38,24 @@ services:
       - ./gallery-data:/app/gallery-data
     restart: unless-stopped
 ```
+
+## Development
+
+```bash
+npm install
+npm run dev
+```
+
+### Tests
+
+```bash
+npm run test:run                    # unit tests (Vitest)
+npm run build && npm run test:e2e   # end-to-end tests (Playwright, against the production build)
+```
+
+The first time, install the browser with `npx playwright install chromium`.
+E2E tests run in an isolated `e2e/.tmp/` folder and never touch `gallery-data/`.
+
+CI (`.github/workflows/ci.yml`) runs both suites on every pull request, then builds the
+Docker image and smoke-tests it (`e2e/docker-smoke.sh`). Dependencies are kept up to date by
+[Renovate](https://docs.renovatebot.com/) (`renovate.json`).
