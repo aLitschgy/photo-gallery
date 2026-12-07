@@ -23,11 +23,6 @@ if (!fs.existsSync(path.join(ROOT_DIR, "build", "handler.js"))) {
 fs.rmSync(WORK_DIR, { recursive: true, force: true });
 fs.mkdirSync(THUMBS_DIR, { recursive: true });
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-// Le footer affiche la version lue depuis le package.json du dossier courant.
-fs.copyFileSync(
-  path.join(ROOT_DIR, "package.json"),
-  path.join(WORK_DIR, "package.json"),
-);
 
 Object.assign(process.env, {
   DB_PATH,
