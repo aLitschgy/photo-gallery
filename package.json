@@ -14,6 +14,7 @@
   "author": "Antonin Litschgy",
   "type": "module",
   "scripts": {
+    "prepare": "svelte-kit sync || echo \"\"",
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
