@@ -106,24 +106,35 @@ async function uploadSinglePhoto(file: File) {
   const tempPath = path.join(uploadsDir, `${Date.now()}-${uniqueName}`);
   const newPath = path.join(photosDir, uniqueName);
 
-  await fs.promises.writeFile(tempPath, buffer);
-  await fs.promises.copyFile(tempPath, newPath);
-  await fs.promises.unlink(tempPath);
-
   const thumbName = `${path.basename(uniqueName, ext)}-minia${ext}`;
   const thumbPath = path.join(thumbsDir, thumbName);
 
-  await sharp(newPath).rotate().resize({ height: 1000 }).toFile(thumbPath);
+  try {
+    await fs.promises.writeFile(tempPath, buffer);
+    await fs.promises.copyFile(tempPath, newPath);
+    await fs.promises.unlink(tempPath);
 
-  const metadata = await sharp(newPath).metadata();
-  let width = metadata.width;
-  let height = metadata.height;
+    await sharp(newPath).rotate().resize({ height: 1000 }).toFile(thumbPath);
 
-  if (metadata.orientation && [5, 6, 7, 8].includes(metadata.orientation)) {
-    [width, height] = [height, width];
+    const metadata = await sharp(newPath).metadata();
+    let width = metadata.width;
+    let height = metadata.height;
+
+    if (metadata.orientation && [5, 6, 7, 8].includes(metadata.orientation)) {
+      [width, height] = [height, width];
+    }
+
+    addPhoto(uniqueName, width, height);
+  } catch (error) {
+    // Fichier invalide ou erreur en base : ne rien laisser sur le disque, sinon
+    // le nom resterait réservé et le prochain upload serait renommé en "-1".
+    await Promise.all(
+      [tempPath, newPath, thumbPath].map((file) =>
+        fs.promises.rm(file, { force: true }),
+      ),
+    );
+    throw error;
   }
-
-  addPhoto(uniqueName, width, height);
 }
 
 async function deletePhotoFiles(photoFilename: string) {

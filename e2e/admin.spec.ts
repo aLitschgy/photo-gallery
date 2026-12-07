@@ -20,7 +20,7 @@ import {
   uploadPhoto,
 } from "./fixtures";
 import path from "path";
-import { WORK_DIR } from "./env.mjs";
+import { BASE_URL, WORK_DIR } from "./env.mjs";
 import type { Page } from "@playwright/test";
 
 async function openAdmin(page: Page) {
@@ -124,6 +124,25 @@ test.describe("Upload de photos", () => {
     await page.getByRole("button", { name: "Envoyer" }).click();
     await expect(page.locator(".error-message")).toHaveText("Erreur lors de l'upload de toutes les photos");
     expect(dbPhotos()).toEqual([]);
+  });
+
+  test("ne laisse aucun fichier sur le disque après un upload raté", async ({ page }) => {
+    await login(page.request);
+    const form = new FormData();
+    form.append("photo", new File([new TextEncoder().encode("pas une image")], "ratee.jpg", { type: "image/jpeg" }));
+    const res = await page.request.post("/admin?/uploadPhoto", {
+      multipart: form,
+      headers: { "x-sveltekit-action": "true", origin: BASE_URL },
+    });
+    expect((await res.json()).type).toBe("failure");
+
+    expect(fs.existsSync(photoPath("ratee.jpg"))).toBe(false);
+    expect(fs.existsSync(thumbPath("ratee.jpg"))).toBe(false);
+    expect(fs.readdirSync(path.join(WORK_DIR, "uploads"))).toEqual([]);
+
+    // Le nom n'est pas « réservé » : un nouvel envoi valide garde son nom d'origine.
+    await uploadPhoto(page.request, "ratee.jpg");
+    expect(dbPhotos().map((p) => p.filename)).toEqual(["ratee.jpg"]);
   });
 
   test("signale un upload partiellement réussi", async ({ page }) => {
