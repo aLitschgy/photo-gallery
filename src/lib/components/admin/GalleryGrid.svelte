@@ -143,6 +143,9 @@
     index: number,
     event: MouseEvent | TouchEvent,
   ) {
+    // Une nouvelle pression annule la suppression du clic de l'appui long précédent
+    // (le relâchement peut avoir eu lieu ailleurs si la mise en page s'est décalée).
+    suppressNextPhotoClick = false;
     if (isSelectionMode || isDragging) return;
 
     clearLongPress();

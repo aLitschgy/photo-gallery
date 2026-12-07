@@ -1,6 +1,52 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    ":semanticCommits",
+    ":dependencyDashboard",
+    "helpers:pinGitHubActionDigestsToSemver"
+  ],
+  "timezone": "Europe/Paris",
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 5,
+  "labels": ["dependencies"],
+  "rangeStrategy": "bump",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["security"],
+    "schedule": ["at any time"]
+  },
+  "packageRules": [
+    {
+      "description": "Regrouper les mises à jour mineures et patch des dépendances de dev",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dev dependencies (non-major)"
+    },
+    {
+      "description": "Svelte, SvelteKit, Vite et leurs plugins évoluent ensemble",
+      "matchPackageNames": [
+        "svelte",
+        "@sveltejs/**",
+        "vite",
+        "vitest",
+        "@vitest/**"
+      ],
+      "groupName": "svelte & vite"
+    },
+    {
+      "description": "Drizzle ORM et drizzle-kit doivent rester alignés",
+      "matchPackageNames": ["drizzle-orm", "drizzle-kit"],
+      "groupName": "drizzle"
+    },
+    {
+      "description": "Regrouper les actions GitHub",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    }
   ]
 }
