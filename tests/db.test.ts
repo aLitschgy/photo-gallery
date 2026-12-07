@@ -20,9 +20,11 @@ import {
   getHomepagePhotos,
   setPhotoHidden,
   HIDDEN_TAG_NAME,
+  updatePhotoDetails,
   closeDB,
   runMigrations,
 } from "../src/lib/server/db/db.js";
+import { DEFAULT_LICENSE, DESCRIPTION_MAX_LENGTH } from "../src/lib/licenses.js";
 
 describe("Database Tests", () => {
   let originalDbPath: string | undefined;
@@ -124,6 +126,101 @@ describe("Database Tests", () => {
       expect(photo3.lexoRank).toBeDefined();
       expect(photo1.lexoRank).not.toBe(photo2.lexoRank);
       expect(photo2.lexoRank).not.toBe(photo3.lexoRank);
+    });
+  });
+
+  describe("Description et licence", () => {
+    it("une nouvelle photo n'a pas de description et est en CC-BY-NC-SA", () => {
+      const photo = addPhoto("new.jpg", 800, 600);
+      expect(photo.description).toBeNull();
+      expect(photo.license).toBe(DEFAULT_LICENSE);
+      expect(DEFAULT_LICENSE).toBe("CC-BY-NC-SA-4.0");
+
+      const [stored] = getAllPhotos();
+      expect(stored.description).toBeNull();
+      expect(stored.license).toBe("CC-BY-NC-SA-4.0");
+    });
+
+    it("devrait mettre à jour la description et la licence", () => {
+      addPhoto("photo.jpg", 800, 600);
+      const updated = updatePhotoDetails("photo.jpg", {
+        description: "  Coucher de soleil sur le lac  ",
+        license: "CC0-1.0",
+      });
+
+      expect(updated.description).toBe("Coucher de soleil sur le lac");
+      expect(updated.license).toBe("CC0-1.0");
+
+      const [stored] = getAllPhotos();
+      expect(stored.description).toBe("Coucher de soleil sur le lac");
+      expect(stored.license).toBe("CC0-1.0");
+    });
+
+    it("une description vide est enregistrée comme NULL", () => {
+      addPhoto("photo.jpg", 800, 600);
+      updatePhotoDetails("photo.jpg", {
+        description: "Texte",
+        license: DEFAULT_LICENSE,
+      });
+      const updated = updatePhotoDetails("photo.jpg", {
+        description: "   ",
+        license: DEFAULT_LICENSE,
+      });
+      expect(updated.description).toBeNull();
+    });
+
+    it("normalise les retours à la ligne CRLF", () => {
+      addPhoto("photo.jpg", 800, 600);
+      const updated = updatePhotoDetails("photo.jpg", {
+        description: "Ligne 1\r\nLigne 2\rLigne 3",
+        license: DEFAULT_LICENSE,
+      });
+      expect(updated.description).toBe("Ligne 1\nLigne 2\nLigne 3");
+    });
+
+    it("devrait refuser une licence inconnue", () => {
+      addPhoto("photo.jpg", 800, 600);
+      expect(() =>
+        updatePhotoDetails("photo.jpg", { description: null, license: "WTFPL" }),
+      ).toThrow("Licence invalide");
+      expect(getAllPhotos()[0].license).toBe(DEFAULT_LICENSE);
+    });
+
+    it("devrait refuser une description trop longue", () => {
+      addPhoto("photo.jpg", 800, 600);
+      expect(() =>
+        updatePhotoDetails("photo.jpg", {
+          description: "a".repeat(DESCRIPTION_MAX_LENGTH + 1),
+          license: DEFAULT_LICENSE,
+        }),
+      ).toThrow("Description invalide");
+    });
+
+    it("devrait lever une erreur pour une photo inexistante", () => {
+      expect(() =>
+        updatePhotoDetails("absente.jpg", {
+          description: null,
+          license: DEFAULT_LICENSE,
+        }),
+      ).toThrow("non trouvée");
+    });
+
+    it("les requêtes par tags renvoient description et licence", () => {
+      addPhoto("photo.jpg", 800, 600);
+      updatePhotoDetails("photo.jpg", {
+        description: "Avec tag",
+        license: "CC-BY-4.0",
+      });
+      const tag = createTag("paysage");
+      addTagToPhoto("photo.jpg", tag.id);
+
+      for (const photos of [
+        getPhotosByAnyTag([tag.id]),
+        getPhotosByAllTags([tag.id]),
+      ]) {
+        expect(photos[0].description).toBe("Avec tag");
+        expect(photos[0].license).toBe("CC-BY-4.0");
+      }
     });
   });
 

@@ -8,6 +8,11 @@ import { generateLexoRank, compareLexoRank } from "../utils/lexorank.js";
 import * as schema from "./schema.js";
 import type { Photo } from "$lib/types/photo.js";
 import type { Tag } from "$lib/types/tag.js";
+import {
+  DEFAULT_LICENSE,
+  DESCRIPTION_MAX_LENGTH,
+  isValidLicense,
+} from "$lib/licenses.js";
 
 export const HIDDEN_TAG_NAME = "_hidden";
 
@@ -98,6 +103,8 @@ export function addPhoto(
     width,
     height,
     lexoRank: rank,
+    description: null,
+    license: DEFAULT_LICENSE,
   };
 }
 
@@ -227,6 +234,43 @@ export function reorderPhoto(
     ...photo,
     lexoRank: newRank,
   };
+}
+
+/**
+ * Met à jour la description (optionnelle) et la licence d'une photo.
+ * Une description vide est enregistrée comme NULL.
+ */
+export function updatePhotoDetails(
+  filename: string,
+  details: { description: string | null; license: string },
+): Photo {
+  const database = getDB();
+
+  // Les formulaires envoient les retours à la ligne en CRLF : on les normalise.
+  const description =
+    details.description?.replace(/\r\n?/g, "\n").trim() || null;
+  if (description && description.length > DESCRIPTION_MAX_LENGTH) {
+    throw new Error(
+      `Description invalide: ${DESCRIPTION_MAX_LENGTH} caractères maximum`,
+    );
+  }
+
+  if (!isValidLicense(details.license)) {
+    throw new Error(`Licence invalide: ${details.license}`);
+  }
+
+  const result = database
+    .update(schema.photos)
+    .set({ description, license: details.license })
+    .where(eq(schema.photos.filename, filename))
+    .returning()
+    .get();
+
+  if (!result) {
+    throw new Error(`Photo ${filename} non trouvée`);
+  }
+
+  return result;
 }
 
 // ========== GESTION DES TAGS ==========
@@ -476,6 +520,8 @@ export function getPhotosByAnyTag(tagIds: number[]): Photo[] {
       width: schema.photos.width,
       height: schema.photos.height,
       lexoRank: schema.photos.lexoRank,
+      description: schema.photos.description,
+      license: schema.photos.license,
     })
     .from(schema.photos)
     .innerJoin(

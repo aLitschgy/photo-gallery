@@ -68,6 +68,8 @@ export const load: PageServerLoad = async ({ params }) => {
         width: photo.width,
         height: photo.height,
         lexoRank: photo.lexoRank,
+        description: photo.description ?? null,
+        license: photo.license,
         tags: photo.tags || [],
       };
     })

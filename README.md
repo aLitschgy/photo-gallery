@@ -6,7 +6,8 @@ The admin interface provides an easy way to manage photos, including uploading, 
 
 - Upload photos via a simple admin interface (/admin)
 - Responsive gallery display with justified layout
-- PhotoSwipe lightbox for viewing images
+- PhotoSwipe lightbox for viewing images, with an optional description and the photo license shown in a caption
+- Per-photo license (Creative Commons, public domain or all rights reserved; CC BY-NC-SA 4.0 by default)
 - Drag & drop reordering of photos
 - Automatic thumbnail generation for faster loading
 

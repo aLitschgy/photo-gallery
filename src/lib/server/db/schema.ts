@@ -5,6 +5,7 @@ import {
   primaryKey,
   index,
 } from "drizzle-orm/sqlite-core";
+import { DEFAULT_LICENSE } from "../../licenses.js";
 
 export const photos = sqliteTable(
   "photos",
@@ -13,6 +14,8 @@ export const photos = sqliteTable(
     width: integer("width").notNull(),
     height: integer("height").notNull(),
     lexoRank: text("lexoRank").notNull(),
+    description: text("description"),
+    license: text("license").notNull().default(DEFAULT_LICENSE),
   },
   (table) => ({
     lexoRankIdx: index("idx_lexorank").on(table.lexoRank),

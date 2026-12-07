@@ -90,6 +90,50 @@ test.describe("Galerie publique", () => {
     expect(galleryHeight).toBeGreaterThan(0);
   });
 
+  test("affiche la description et la licence à côté de la photo dans la lightbox", async ({ page }) => {
+    await seed(page.request, { photos: ["decrite.jpg", "nue.jpg"] });
+    const { body } = await adminAction(page.request, "updatePhotoDetails", {
+      filename: "decrite.jpg",
+      description: "Brume matinale <img src=x onerror=\"window.__xss=1\">",
+      license: "CC-BY-SA-4.0",
+    });
+    expect(body.type).toBe("success");
+
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto("/");
+    expect(await publicGalleryFilenames(page)).toHaveLength(2);
+    await expect(page.locator("#gallery a.item img").first()).toHaveAttribute(
+      "alt",
+      'Brume matinale <img src=x onerror="window.__xss=1">',
+    );
+
+    await page.locator("#gallery a.item").first().click();
+    const caption = page.locator('.pswp__item[aria-hidden="false"] .pswp__dynamic-caption');
+    await expect(caption).toBeVisible();
+    // Le HTML de la description est affiché tel quel, jamais interprété.
+    await expect(caption.locator(".pswp-caption-description")).toHaveText(
+      'Brume matinale <img src=x onerror="window.__xss=1">',
+    );
+    await expect(caption.locator("img")).toHaveCount(0);
+    const license = caption.locator(".pswp-caption-license a");
+    await expect(license).toHaveText("CC BY-SA 4.0");
+    await expect(license).toHaveAttribute("href", "https://creativecommons.org/licenses/by-sa/4.0/deed.fr");
+    await expect(license).toHaveAttribute("rel", /license/);
+
+    // Photo sans description : seule la licence par défaut est affichée.
+    await page.goto("/");
+    expect(await publicGalleryFilenames(page)).toHaveLength(2);
+    await page.locator("#gallery a.item").nth(1).click();
+    await expect(page.locator(".pswp__counter")).toHaveText("2 / 2");
+    const second = page.locator('.pswp__item[aria-hidden="false"] .pswp__dynamic-caption');
+    await expect(second.locator(".pswp-caption-description")).toHaveCount(0);
+    await expect(second.locator(".pswp-caption-license")).toHaveText("CC BY-NC-SA 4.0");
+
+    expect(await page.evaluate(() => (window as any).__xss)).toBeUndefined();
+    expect(errors).toEqual([]);
+  });
+
   test("ouvre la photo en plein écran dans la lightbox et navigue", async ({ page }) => {
     await seed(page.request, { photos: ["un.jpg", "deux.jpg"] });
     await page.goto("/");

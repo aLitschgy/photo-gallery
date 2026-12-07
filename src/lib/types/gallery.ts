@@ -5,6 +5,8 @@ export interface GalleryImage {
   width: number;
   height: number;
   lexoRank: string;
+  description?: string | null;
+  license?: string;
   thumb?: string;
   tags?: Tag[];
 }

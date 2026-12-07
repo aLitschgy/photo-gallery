@@ -5,5 +5,7 @@ export interface Photo {
   width: number;
   height: number;
   lexoRank: string;
+  description?: string | null;
+  license?: string;
   tags?: Tag[];
 }

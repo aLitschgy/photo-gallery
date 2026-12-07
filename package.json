@@ -39,6 +39,7 @@
     "lucide-svelte": "^0.562.0",
     "morgan": "^1.11.0",
     "photoswipe": "^5.4.4",
+    "photoswipe-dynamic-caption-plugin": "^1.2.7",
     "sharp": "^0.34.5",
     "sortablejs": "^1.15.6"
   },

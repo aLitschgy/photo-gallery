@@ -296,6 +296,38 @@ export async function setPhotosHiddenBulk(
 
 // ========== PHOTOS ==========
 
+export async function updatePhotoDetails(
+  filename: string,
+  description: string | null,
+  license: string,
+): Promise<ApiResponse<{ description: string | null; license: string }>> {
+  const formData = new FormData();
+  formData.append("filename", filename);
+  formData.append("description", description ?? "");
+  formData.append("license", license);
+
+  const result = await submitAdminAction<{
+    success: true;
+    description: string | null;
+    license: string;
+  }>("updatePhotoDetails", formData);
+
+  if (!result.success || !result.data) {
+    return {
+      success: false,
+      error: result.error || "Erreur lors de l'enregistrement",
+    };
+  }
+
+  return {
+    success: true,
+    data: {
+      description: result.data.description,
+      license: result.data.license,
+    },
+  };
+}
+
 export async function uploadPhoto(file: File): Promise<boolean> {
   const formData = new FormData();
   formData.append("photo", file);

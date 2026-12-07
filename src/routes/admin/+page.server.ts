@@ -15,6 +15,7 @@ import {
   removeTagFromPhoto,
   reorderPhoto,
   setPhotoHidden,
+  updatePhotoDetails,
 } from "$lib/server/db/db";
 import { AUTH_COOKIE_NAME } from "$lib/server/config/config";
 import { fail, redirect } from "@sveltejs/kit";
@@ -187,6 +188,8 @@ export const load: PageServerLoad = async ({ locals }) => {
         width: photo.width,
         height: photo.height,
         lexoRank: photo.lexoRank,
+        description: photo.description ?? null,
+        license: photo.license,
         tags: photo.tags || [],
       };
     })
@@ -398,6 +401,48 @@ export const actions: Actions = {
       }
 
       console.error("Erreur changement visibilite:", error);
+      return fail(500, { error: "Erreur serveur" });
+    }
+  },
+
+  updatePhotoDetails: async ({ request, locals }) => {
+    const authError = ensureAuthenticated(locals.user);
+    if (authError) return authError;
+
+    const formData = await request.formData();
+    const filename = parseStringField(formData, "filename");
+    const description = parseOptionalStringField(formData, "description");
+    const license = parseStringField(formData, "license");
+
+    if (!filename) {
+      return fail(400, { error: "Nom de fichier requis" });
+    }
+
+    if (!license) {
+      return fail(400, { error: "Licence requise" });
+    }
+
+    try {
+      const photo = updatePhotoDetails(filename, { description, license });
+      return {
+        success: true,
+        description: photo.description,
+        license: photo.license,
+      };
+    } catch (error: any) {
+      const message: string = error?.message ?? "";
+      if (
+        message.startsWith("Licence invalide") ||
+        message.startsWith("Description invalide")
+      ) {
+        return fail(400, { error: message });
+      }
+
+      if (message.includes("non trouvée")) {
+        return fail(404, { error: message });
+      }
+
+      console.error("Erreur mise à jour photo:", error);
       return fail(500, { error: "Erreur serveur" });
     }
   },

@@ -356,7 +356,43 @@ test.describe("Panneau d'une photo", () => {
     await expect(page.locator(".side-panel #hidden-toggle")).toHaveAttribute("aria-checked", "true");
   });
 
-  test("se ferme avec le bouton, Échap ou un clic à côté", async ({ page }) => {
+  test("une photo est par défaut sans description et en CC BY-NC-SA", async ({ page }) => {
+    const panel = page.locator(".side-panel");
+    await expect(panel.locator("#photo-description")).toHaveValue("");
+    await expect(panel.locator("#photo-license")).toHaveValue("CC-BY-NC-SA-4.0");
+    await expect(panel.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+    expect(dbPhotos().map((p) => [p.description, p.license])).toEqual([
+      [null, "CC-BY-NC-SA-4.0"],
+      [null, "CC-BY-NC-SA-4.0"],
+    ]);
+  });
+
+  test("enregistre une description et une licence", async ({ page }) => {
+    const panel = page.locator(".side-panel");
+    await panel.locator("#photo-description").fill("Lever de soleil\nsur le lac");
+    await panel.locator("#photo-license").selectOption("CC-BY-SA-4.0");
+    await panel.getByRole("button", { name: "Enregistrer" }).click();
+
+    await expect(panel.locator(".details-saved")).toHaveText("Enregistré");
+    await expect(panel.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+    const sujet = dbPhotos().find((p) => p.filename === "sujet.jpg")!;
+    expect(sujet.description).toBe("Lever de soleil\nsur le lac");
+    expect(sujet.license).toBe("CC-BY-SA-4.0");
+
+    // Les valeurs sont rechargées à la réouverture du panneau.
+    await openAdmin(page);
+    await adminPhoto(page, "sujet.jpg").locator(".photo-button").click();
+    await expect(page.locator(".side-panel #photo-description")).toHaveValue("Lever de soleil\nsur le lac");
+    await expect(page.locator(".side-panel #photo-license")).toHaveValue("CC-BY-SA-4.0");
+
+    // Vider la description la supprime.
+    await page.locator(".side-panel #photo-description").fill("");
+    await page.locator(".side-panel").getByRole("button", { name: "Enregistrer" }).click();
+    await expect(page.locator(".side-panel .details-saved")).toBeVisible();
+    expect(dbPhotos().find((p) => p.filename === "sujet.jpg")!.description).toBeNull();
+  });
+
+    test("se ferme avec le bouton, Échap ou un clic à côté", async ({ page }) => {
     await page.locator(".side-panel .close-btn").click();
     await expect(page.locator(".side-panel")).toHaveCount(0);
 
@@ -601,6 +637,11 @@ test.describe("Validation des actions", () => {
       ["getPhotoHidden", {}, 400],
       ["deletePhoto", {}, 400],
       ["reorderPhoto", {}, 400],
+      ["updatePhotoDetails", { license: "CC0-1.0" }, 400],
+      ["updatePhotoDetails", { filename: "p.jpg" }, 400],
+      ["updatePhotoDetails", { filename: "p.jpg", license: "WTFPL" }, 400],
+      ["updatePhotoDetails", { filename: "p.jpg", license: "CC0-1.0", description: "a".repeat(2001) }, 400],
+      ["updatePhotoDetails", { filename: "inconnue.jpg", license: "CC0-1.0" }, 404],
     ];
     for (const [action, fields, status] of cases) {
       const { body } = await adminAction(page.request, action, fields);
@@ -609,6 +650,7 @@ test.describe("Validation des actions", () => {
     }
     // Rien n'a été modifié.
     expect(dbPhotoTags("p.jpg")).toEqual([]);
+    expect(dbPhotos().map((p) => [p.description, p.license])).toEqual([[null, "CC-BY-NC-SA-4.0"]]);
     expect(dbTags().map((t) => t.name)).toEqual(["t"]);
   });
 
