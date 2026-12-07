@@ -1,6 +1,9 @@
 import fs from "fs";
+import type { Page } from "@playwright/test";
 import {
+  adminAction,
   dbInsertPhoto,
+  dbTagId,
   expect,
   photoPath,
   publicGalleryFilenames,
@@ -8,6 +11,14 @@ import {
   test,
 } from "./fixtures";
 import { CUSTOM_SCRIPT } from "./env.mjs";
+
+async function expectNotFoundPage(page: Page) {
+  await expect(page).toHaveTitle("404 - Page introuvable");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page introuvable");
+  await expect(page.locator(".status")).toHaveText("404");
+  await expect(page.getByRole("link", { name: "Retour à la galerie" })).toHaveAttribute("href", "/");
+  await expect(page.locator("#gallery")).toHaveCount(0);
+}
 
 const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf-8"));
 
@@ -191,33 +202,75 @@ test.describe("Filtrage par tags dans l'URL", () => {
     expect(await publicGalleryFilenames(page)).toEqual(["montagne.jpg"]);
   });
 
-  test("les tags inconnus sont ignorés dans une combinaison", async ({ page }) => {
-    await page.goto("/montagne+inconnu");
+  test("en mode OU, les tags inconnus sont ignorés", async ({ page }) => {
+    await page.goto("/montagne-inconnu");
     expect(await publicGalleryFilenames(page)).toEqual(["montagne.jpg", "mer-montagne.jpg"]);
   });
 
-  test("un tag existant sans photo donne une galerie vide", async ({ page }) => {
-    await page.goto("/vide");
-    expect(await publicGalleryFilenames(page)).toEqual([]);
+  test("affiche la page 404 si aucune photo ne correspond à l'URL", async ({ page }) => {
+    for (const url of [
+      "/inconnu", // tag inexistant
+      "/vide", // tag existant sans photo
+      "/montagne+inconnu", // ET avec un tag inexistant
+      "/inconnu-autre", // OU sans aucun tag existant
+      "/mer+coucher soleil", // ET sans photo commune
+      "/_hidden", // le tag système n'est pas un filtre public
+    ]) {
+      const res = await page.goto(url);
+      expect(res?.status(), url).toBe(404);
+      await expectNotFoundPage(page);
+    }
   });
 
-  test("un tag inconnu affiche toute la galerie", async ({ page }) => {
+  test("une URL inconnue n'expose jamais les photos masquées", async ({ page }) => {
     const res = await page.goto("/inconnu");
-    expect(res?.status()).toBe(200);
-    expect(await publicGalleryFilenames(page)).toEqual(
-      expect.arrayContaining(["mer.jpg", "montagne.jpg", "mer-montagne.jpg", "ville.jpg"]),
-    );
+    expect(res?.status()).toBe(404);
+    expect(await page.content()).not.toContain("secrete.jpg");
   });
 
-  // BUG connu : pour un tag inconnu, le serveur utilise getAllPhotos() au lieu de
-  // getHomepagePhotos(), ce qui expose les photos masquées (src/routes/[[tags]]/+page.server.ts).
-  test.fixme("un tag inconnu n'expose pas les photos masquées", async ({ page }) => {
+  test("affiche la page 404 si les photos du tag sont absentes du disque", async ({ page }) => {
+    dbInsertPhoto("fantome.jpg", "zz");
+    await adminAction(page.request, "addTagToPhoto", {
+      filename: "fantome.jpg",
+      tagId: String(dbTagId("vide")),
+    });
+    const res = await page.goto("/vide");
+    expect(res?.status()).toBe(404);
+  });
+});
+
+test.describe("Page d'erreur", () => {
+  test("une page inexistante affiche la page 404 du thème", async ({ page }) => {
+    const res = await page.goto("/une/page/inexistante");
+    expect(res?.status()).toBe(404);
+    await expectNotFoundPage(page);
+  });
+
+  test("le lien ramène à la galerie", async ({ page }) => {
+    await seed(page.request, { photos: ["accueil.jpg"] });
     await page.goto("/inconnu");
-    expect(await publicGalleryFilenames(page)).not.toContain("secrete.jpg");
+    await page.getByRole("link", { name: "Retour à la galerie" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    expect(await publicGalleryFilenames(page)).toEqual(["accueil.jpg"]);
   });
 
-  test("le tag système _hidden n'est pas utilisable comme filtre public", async ({ page }) => {
-    await page.goto("/_hidden");
-    expect(await publicGalleryFilenames(page)).not.toEqual(["secrete.jpg"]);
+  test("une navigation côté client vers une URL inconnue affiche aussi la page 404", async ({ page }) => {
+    await seed(page.request, { photos: ["accueil.jpg"] });
+    await page.goto("/");
+    expect(await publicGalleryFilenames(page)).toEqual(["accueil.jpg"]);
+    // Lien interne : SvelteKit charge les données sans rechargement complet.
+    await page.evaluate(() => {
+      const a = document.createElement("a");
+      a.href = "/inconnu";
+      a.textContent = "lien interne";
+      document.body.appendChild(a);
+    });
+    await page.getByRole("link", { name: "lien interne" }).click();
+    await expectNotFoundPage(page);
+  });
+
+  test("le script personnalisé est aussi injecté sur la page d'erreur", async ({ page }) => {
+    await page.goto("/inconnu");
+    await expect(page.locator('head meta[name="e2e-custom-script"]')).toHaveAttribute("content", "loaded");
   });
 });
