@@ -40,6 +40,11 @@ done
 curl -fs -o /dev/null "$BASE/" || fail "le serveur ne répond pas"
 echo "✅ Page d'accueil servie"
 
+VERSION=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "${HERE}/../package.json")
+[ -n "$VERSION" ] || fail "version introuvable dans package.json"
+curl -fs "$BASE/" | grep -q "Photo Gallery v${VERSION}" || fail "version v${VERSION} absente du footer"
+echo "✅ Version v${VERSION} affichée dans le footer"
+
 status=$(curl -s -o /dev/null -w '%{http_code}' -c "$JAR" -H 'content-type: application/json' \
   -d '{"password":"mauvais"}' "$BASE/login")
 [ "$status" = "401" ] || fail "mauvais mot de passe : attendu 401, reçu $status"
