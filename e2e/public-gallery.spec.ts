@@ -90,6 +90,92 @@ test.describe("Galerie publique", () => {
     expect(galleryHeight).toBeGreaterThan(0);
   });
 
+  test("affiche la description, les tags et les crédits à côté de la photo dans la lightbox", async ({ page }) => {
+    await seed(page.request, {
+      photos: ["decrite.jpg", "nue.jpg"],
+      tags: ["montagne", "brume du matin"],
+      photoTags: { "decrite.jpg": ["montagne", "brume du matin"] },
+      hidden: ["decrite.jpg"],
+    });
+    const { body } = await adminAction(page.request, "updatePhotoDetails", {
+      filename: "decrite.jpg",
+      description: "Brume matinale <img src=x onerror=\"window.__xss=1\">",
+      author: "Jeanne <b>Dupont</b>",
+      license: "CC-BY-SA-4.0",
+    });
+    expect(body.type).toBe("success");
+
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // La photo est masquée de l'accueil : on l'ouvre depuis la page de son tag.
+    await page.goto("/montagne");
+    expect(await publicGalleryFilenames(page)).toEqual(["decrite.jpg"]);
+    await expect(page.locator("#gallery a.item img").first()).toHaveAttribute(
+      "alt",
+      'Brume matinale <img src=x onerror="window.__xss=1">',
+    );
+
+    await page.locator("#gallery a.item").first().click();
+    const caption = page.locator('.pswp__item[aria-hidden="false"] .pswp__dynamic-caption');
+    await expect(caption).toBeVisible();
+    // Le HTML de la description est affiché tel quel, jamais interprété.
+    await expect(caption.locator(".pswp-caption-description")).toHaveText(
+      'Brume matinale <img src=x onerror="window.__xss=1">',
+    );
+    await expect(caption.locator("img, b")).toHaveCount(0);
+    // Tags en bulles (sans le tag système _hidden), entre description et crédits.
+    await expect(caption.locator(".pswp-caption-tag")).toHaveText(["brume du matin", "montagne"]);
+    await expect(caption.locator(".pswp-caption-tag").first()).toHaveAttribute("href", "/brume%20du%20matin");
+    expect(
+      await caption.evaluate((el) =>
+        Array.from(el.children).map((c) => c.className),
+      ),
+    ).toEqual(["pswp-caption-description", "pswp-caption-tags", "pswp-caption-credits"]);
+    // Crédits : « auteur – licence ».
+    await expect(caption.locator(".pswp-caption-credits")).toHaveText("Jeanne <b>Dupont</b> – CC BY-SA 4.0");
+    const license = caption.locator(".pswp-caption-credits a");
+    await expect(license).toHaveText("CC BY-SA 4.0");
+    await expect(license).toHaveAttribute("href", "https://creativecommons.org/licenses/by-sa/4.0/deed.fr");
+    await expect(license).toHaveAttribute("rel", /license/);
+
+    // Photo sans description, tag ni auteur : seule la licence par défaut est affichée.
+    await page.goto("/");
+    expect(await publicGalleryFilenames(page)).toEqual(["nue.jpg"]);
+    await page.locator("#gallery a.item").first().click();
+    const second = page.locator('.pswp__item[aria-hidden="false"] .pswp__dynamic-caption');
+    await expect(second).toBeVisible();
+    await expect(second.locator(".pswp-caption-description")).toHaveCount(0);
+    await expect(second.locator(".pswp-caption-tags")).toHaveCount(0);
+    await expect(second.locator(".pswp-caption-credits")).toHaveText("CC BY-NC-SA 4.0");
+
+    expect(await page.evaluate(() => (window as any).__xss)).toBeUndefined();
+    expect(errors).toEqual([]);
+  });
+
+  test("un clic sur un tag de la légende ouvre la page du tag", async ({ page }) => {
+    await seed(page.request, {
+      photos: ["un.jpg", "deux.jpg", "trois.jpg"],
+      tags: ["lac", "foret"],
+      photoTags: { "un.jpg": ["lac", "foret"], "trois.jpg": ["lac"] },
+    });
+    await page.goto("/");
+    expect(await publicGalleryFilenames(page)).toHaveLength(3);
+
+    await page.locator("#gallery a.item").first().click();
+    const caption = page.locator('.pswp__item[aria-hidden="false"] .pswp__dynamic-caption');
+    await caption.getByRole("link", { name: "lac" }).click();
+
+    await expect(page).toHaveURL(/\/lac$/);
+    await expect(page.locator(".pswp")).toHaveCount(0);
+    expect(await publicGalleryFilenames(page)).toEqual(["un.jpg", "trois.jpg"]);
+
+    // Sur une page de tag, la légende affiche aussi les tags de la photo.
+    await page.locator("#gallery a.item").first().click();
+    await expect(
+      page.locator('.pswp__item[aria-hidden="false"] .pswp-caption-tag'),
+    ).toHaveText(["foret", "lac"]);
+  });
+
   test("ouvre la photo en plein écran dans la lightbox et navigue", async ({ page }) => {
     await seed(page.request, { photos: ["un.jpg", "deux.jpg"] });
     await page.goto("/");

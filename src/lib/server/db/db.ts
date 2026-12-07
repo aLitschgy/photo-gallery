@@ -8,6 +8,12 @@ import { generateLexoRank, compareLexoRank } from "../utils/lexorank.js";
 import * as schema from "./schema.js";
 import type { Photo } from "$lib/types/photo.js";
 import type { Tag } from "$lib/types/tag.js";
+import {
+  AUTHOR_MAX_LENGTH,
+  DEFAULT_LICENSE,
+  DESCRIPTION_MAX_LENGTH,
+  isValidLicense,
+} from "$lib/licenses.js";
 
 export const HIDDEN_TAG_NAME = "_hidden";
 
@@ -98,6 +104,9 @@ export function addPhoto(
     width,
     height,
     lexoRank: rank,
+    description: null,
+    author: null,
+    license: DEFAULT_LICENSE,
   };
 }
 
@@ -120,7 +129,16 @@ export function getAllPhotos(): Photo[] {
     .orderBy(asc(schema.photos.lexoRank))
     .all();
 
-  // Récupère tous les tags associés aux photos
+  return withTags(photos);
+}
+
+/** Ajoute à chaque photo la liste de ses tags */
+function withTags<T extends { filename: string }>(
+  photos: T[],
+): (T & { tags: Tag[] })[] {
+  if (photos.length === 0) return [];
+
+  const database = getDB();
   const photoTagsData = database
     .select({
       photoFilename: schema.photoTags.photoFilename,
@@ -129,6 +147,7 @@ export function getAllPhotos(): Photo[] {
     })
     .from(schema.photoTags)
     .innerJoin(schema.tags, eq(schema.tags.id, schema.photoTags.tagId))
+    .orderBy(asc(schema.tags.name))
     .all();
 
   // Groupe les tags par photo
@@ -143,7 +162,6 @@ export function getAllPhotos(): Photo[] {
     });
   }
 
-  // Ajoute les tags à chaque photo
   return photos.map((photo) => ({
     ...photo,
     tags: tagsByPhoto.get(photo.filename) || [],
@@ -227,6 +245,116 @@ export function reorderPhoto(
     ...photo,
     lexoRank: newRank,
   };
+}
+
+function normalizeDescription(value: string | null | undefined): string | null {
+  // Les formulaires envoient les retours à la ligne en CRLF : on les normalise.
+  const description = value?.replace(/\r\n?/g, "\n").trim() || null;
+  if (description && description.length > DESCRIPTION_MAX_LENGTH) {
+    throw new Error(
+      `Description invalide: ${DESCRIPTION_MAX_LENGTH} caractères maximum`,
+    );
+  }
+  return description;
+}
+
+function normalizeAuthor(value: string | null | undefined): string | null {
+  const author = value?.trim().replace(/\s+/g, " ") || null;
+  if (author && author.length > AUTHOR_MAX_LENGTH) {
+    throw new Error(`Auteur invalide: ${AUTHOR_MAX_LENGTH} caractères maximum`);
+  }
+  return author;
+}
+
+function assertValidLicense(license: string): void {
+  if (!isValidLicense(license)) {
+    throw new Error(`Licence invalide: ${license}`);
+  }
+}
+
+/**
+ * Met à jour la description, l'auteur (optionnels) et la licence d'une photo.
+ * Une description ou un auteur vide est enregistré comme NULL.
+ */
+export function updatePhotoDetails(
+  filename: string,
+  details: {
+    description: string | null;
+    author?: string | null;
+    license: string;
+  },
+): Photo {
+  const database = getDB();
+
+  const description = normalizeDescription(details.description);
+  const author = normalizeAuthor(details.author);
+  assertValidLicense(details.license);
+
+  const result = database
+    .update(schema.photos)
+    .set({ description, author, license: details.license })
+    .where(eq(schema.photos.filename, filename))
+    .returning()
+    .get();
+
+  if (!result) {
+    throw new Error(`Photo ${filename} non trouvée`);
+  }
+
+  return result;
+}
+
+/**
+ * Applique les mêmes valeurs à plusieurs photos, en une transaction :
+ * si une photo est introuvable, rien n'est modifié.
+ */
+function updatePhotosBulk(
+  filenames: string[],
+  values: { license?: string; author?: string | null },
+): number {
+  const unique = Array.from(new Set(filenames));
+  if (unique.length === 0) return 0;
+
+  const database = getDB();
+  return database.transaction((tx) => {
+    const result = tx
+      .update(schema.photos)
+      .set(values)
+      .where(inArray(schema.photos.filename, unique))
+      .run();
+
+    if (result.changes !== unique.length) {
+      const found = new Set(
+        tx
+          .select({ filename: schema.photos.filename })
+          .from(schema.photos)
+          .where(inArray(schema.photos.filename, unique))
+          .all()
+          .map((p) => p.filename),
+      );
+      const missing = unique.find((f) => !found.has(f));
+      throw new Error(`Photo ${missing} non trouvée`);
+    }
+
+    return result.changes;
+  });
+}
+
+/** Change la licence de plusieurs photos */
+export function setPhotosLicenseBulk(
+  filenames: string[],
+  license: string,
+): number {
+  assertValidLicense(license);
+  return updatePhotosBulk(filenames, { license });
+}
+
+/** Change (ou retire, si vide) l'auteur de plusieurs photos */
+export function setPhotosAuthorBulk(
+  filenames: string[],
+  author: string | null,
+): number {
+  return updatePhotosBulk(filenames, { author: normalizeAuthor(author) });
 }
 
 // ========== GESTION DES TAGS ==========
@@ -461,7 +589,7 @@ export function getPhotosByAllTags(tagIds: number[]): Photo[] {
     )
     .all(...tagIds, tagIds.length) as Photo[];
 
-  return result;
+  return withTags(result);
 }
 
 /** Récupère toutes les photos qui ont AU MOINS UN des tags spécifiés (union) */
@@ -470,12 +598,15 @@ export function getPhotosByAnyTag(tagIds: number[]): Photo[] {
 
   const database = getDB();
 
-  return database
+  const photos = database
     .selectDistinct({
       filename: schema.photos.filename,
       width: schema.photos.width,
       height: schema.photos.height,
       lexoRank: schema.photos.lexoRank,
+      description: schema.photos.description,
+      author: schema.photos.author,
+      license: schema.photos.license,
     })
     .from(schema.photos)
     .innerJoin(
@@ -485,4 +616,6 @@ export function getPhotosByAnyTag(tagIds: number[]): Photo[] {
     .where(inArray(schema.photoTags.tagId, tagIds))
     .orderBy(asc(schema.photos.lexoRank))
     .all();
+
+  return withTags(photos);
 }

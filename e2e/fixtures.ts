@@ -26,7 +26,15 @@ export function resetState() {
   fs.mkdirSync(THUMBS_DIR, { recursive: true });
 }
 
-export type DbPhoto = { filename: string; width: number; height: number; lexoRank: string };
+export type DbPhoto = {
+  filename: string;
+  width: number;
+  height: number;
+  lexoRank: string;
+  description: string | null;
+  author: string | null;
+  license: string;
+};
 
 export function dbPhotos(): DbPhoto[] {
   return withDb((db) =>

@@ -9,8 +9,16 @@
     addTagToPhoto as addTagApi,
     removeTagFromPhoto as removeTagApi,
     setPhotoHidden as setPhotoHiddenApi,
+    updatePhotoDetails as updatePhotoDetailsApi,
   } from "$lib/api/admin";
-  import { Tag, X, Plus, HelpCircle } from "lucide-svelte";
+  import {
+    AUTHOR_MAX_LENGTH,
+    DEFAULT_LICENSE,
+    DESCRIPTION_MAX_LENGTH,
+    LICENSES,
+    getLicense,
+  } from "$lib/licenses";
+  import { Tag, X, Plus, HelpCircle, FileText, Save } from "lucide-svelte";
   import TagChip from "$lib/components/admin/TagChip.svelte";
 
   export let photo: GalleryImage;
@@ -27,6 +35,23 @@
   let isCreatingTag = false;
   let tagError = "";
   let isHidden = false;
+
+  // Description, auteur et licence
+  let savedDescription = photo.description ?? "";
+  let savedAuthor = photo.author ?? "";
+  let author = savedAuthor;
+  let savedLicense = getLicense(photo.license ?? DEFAULT_LICENSE).id;
+  let description = savedDescription;
+  let license = savedLicense;
+  let isSavingDetails = false;
+  let detailsError = "";
+  let detailsSaved = false;
+
+  $: detailsDirty =
+    description.trim() !== savedDescription ||
+    author.trim() !== savedAuthor ||
+    license !== savedLicense;
+  $: if (detailsDirty) detailsSaved = false;
 
   $: filename = photo.src.split("/").pop()!;
 
@@ -53,6 +78,32 @@
     } else {
       alert(result.error);
     }
+  }
+
+  async function saveDetails() {
+    isSavingDetails = true;
+    detailsError = "";
+
+    const result = await updatePhotoDetailsApi(filename, {
+      description: description.trim() || null,
+      author: author.trim() || null,
+      license,
+    });
+
+    if (result.success && result.data) {
+      savedDescription = result.data.description ?? "";
+      savedAuthor = result.data.author ?? "";
+      savedLicense = result.data.license;
+      author = savedAuthor;
+      description = savedDescription;
+      license = savedLicense;
+      detailsSaved = true;
+      dispatch("photoUpdated");
+    } else {
+      detailsError = result.error || "Erreur lors de l'enregistrement";
+    }
+
+    isSavingDetails = false;
   }
 
   async function createTag() {
@@ -150,6 +201,61 @@
         </button>
       </div>
     </div>
+
+    <form class="details-section" on:submit|preventDefault={saveDetails}>
+      <h4><FileText size={18} /> Description et crédits</h4>
+
+      <label class="field-label" for="photo-description">
+        Description <span class="optional">(optionnelle)</span>
+      </label>
+      <textarea
+        id="photo-description"
+        class="details-input"
+        rows="4"
+        maxlength={DESCRIPTION_MAX_LENGTH}
+        placeholder="Lieu, contexte, matériel…"
+        bind:value={description}
+      ></textarea>
+
+      <label class="field-label" for="photo-author">
+        Auteur <span class="optional">(optionnel)</span>
+      </label>
+      <input
+        id="photo-author"
+        class="details-input"
+        type="text"
+        maxlength={AUTHOR_MAX_LENGTH}
+        placeholder="Nom affiché avant la licence"
+        bind:value={author}
+      />
+
+      <label class="field-label" for="photo-license">Licence</label>
+      <select id="photo-license" class="details-input" bind:value={license}>
+        {#each LICENSES as option (option.id)}
+          <option value={option.id}>
+            {option.label}{option.id === DEFAULT_LICENSE ? " (par défaut)" : ""}
+          </option>
+        {/each}
+      </select>
+      <p class="license-name">{getLicense(license).name}</p>
+
+      <div class="details-actions">
+        <button
+          type="submit"
+          class="save-details-btn"
+          disabled={isSavingDetails || !detailsDirty}
+        >
+          <Save size={16} />
+          Enregistrer
+        </button>
+        {#if detailsSaved}
+          <span class="details-saved" role="status">Enregistré</span>
+        {/if}
+      </div>
+      {#if detailsError}
+        <div class="tag-error">{detailsError}</div>
+      {/if}
+    </form>
 
     <div class="tags-section">
       <h4><Tag size={18} /> Tags de cette photo</h4>
@@ -385,12 +491,92 @@
     display: block;
   }
 
+  /* ===== Description & licence ===== */
+  .details-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--admin-space-sm);
+    margin-bottom: var(--admin-space-xl);
+    padding-bottom: var(--admin-space-xl);
+    border-bottom: 1px solid var(--ctp-mocha-overlay0);
+  }
+
+  .field-label {
+    font-size: var(--admin-text-sm);
+    color: var(--ctp-mocha-text);
+  }
+
+  .optional {
+    color: var(--ctp-mocha-subtext0);
+  }
+
+  .details-input {
+    padding: var(--admin-input-padding);
+    background-color: var(--ctp-mocha-surface0);
+    border: 1px solid var(--ctp-mocha-overlay0);
+    border-radius: var(--admin-input-radius);
+    color: var(--ctp-mocha-text);
+    font-family: inherit;
+    font-size: var(--admin-text-sm);
+  }
+
+  textarea.details-input {
+    resize: vertical;
+  }
+
+  .details-input:focus {
+    outline: none;
+    border-color: var(--ctp-mocha-blue);
+  }
+
+  .license-name {
+    margin: 0;
+    font-size: var(--admin-text-xs);
+    color: var(--ctp-mocha-subtext0);
+  }
+
+  .details-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--admin-gap-md);
+  }
+
+  .save-details-btn {
+    display: flex;
+    align-items: center;
+    gap: var(--admin-space-xs);
+    padding: var(--admin-btn-padding-md);
+    background-color: var(--ctp-mocha-blue);
+    color: var(--ctp-mocha-base);
+    border: none;
+    border-radius: var(--admin-btn-radius);
+    cursor: pointer;
+    font-size: var(--admin-text-sm);
+    font-weight: 500;
+    transition: background-color var(--admin-transition-normal);
+  }
+
+  .save-details-btn:hover:not(:disabled) {
+    background-color: var(--ctp-mocha-sapphire);
+  }
+
+  .save-details-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .details-saved {
+    font-size: var(--admin-text-sm);
+    color: var(--ctp-mocha-green);
+  }
+
   .tags-section,
   .add-tag-section,
   .create-tag-section {
     margin-bottom: var(--admin-space-xl);
   }
 
+  .details-section h4,
   .tags-section h4,
   .add-tag-section h4,
   .create-tag-section h4 {
